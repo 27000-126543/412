@@ -44,6 +44,17 @@ router.get('/:id', (req, res) => {
 
 router.post('/', (req, res) => {
   const { title, type, description, location, startTime, endTime, participants, actionGuides } = req.body;
+
+  const normalizedParticipants = (participants || []).map(p => ({
+    deptId: p.deptId,
+    deptName: p.deptName,
+    signed: !!p.signed,
+    signTime: p.signTime || null,
+    submitted: !!p.submitted,
+    submitTime: p.submitTime || null,
+    recordContent: p.recordContent || null,
+    recordAttachments: p.recordAttachments || []
+  }));
   
   const newDrill = {
     id: 'drill-' + uuidv4(),
@@ -57,9 +68,10 @@ router.post('/', (req, res) => {
     organizer: '市应急管理局',
     creator: 'admin-001',
     creatorName: '管理员',
-    participants: participants || [],
-    totalParticipants: (participants || []).length,
-    signedCount: 0,
+    participants: normalizedParticipants,
+    totalParticipants: normalizedParticipants.length,
+    signedCount: normalizedParticipants.filter(p => p.signed).length,
+    submittedCount: normalizedParticipants.filter(p => p.submitted).length,
     actionGuides: actionGuides || [],
     summary: null,
     createdAt: new Date().toISOString(),
@@ -90,9 +102,19 @@ router.put('/:id', (req, res) => {
   if (startTime) drill.startTime = startTime;
   if (endTime) drill.endTime = endTime;
   if (participants) {
-    drill.participants = participants;
-    drill.totalParticipants = participants.length;
-    drill.signedCount = participants.filter(p => p.signed).length;
+    drill.participants = participants.map(p => ({
+      deptId: p.deptId,
+      deptName: p.deptName,
+      signed: !!p.signed,
+      signTime: p.signTime || null,
+      submitted: !!p.submitted,
+      submitTime: p.submitTime || null,
+      recordContent: p.recordContent || null,
+      recordAttachments: p.recordAttachments || []
+    }));
+    drill.totalParticipants = drill.participants.length;
+    drill.signedCount = drill.participants.filter(p => p.signed).length;
+    drill.submittedCount = drill.participants.filter(p => p.submitted).length;
   }
   if (actionGuides) drill.actionGuides = actionGuides;
   if (status) drill.status = status;
@@ -162,12 +184,58 @@ router.post('/:id/signin', (req, res) => {
   
   participant.signed = true;
   participant.signTime = new Date().toISOString();
-  drill.signedCount++;
+  drill.signedCount = drill.participants.filter(p => p.signed).length;
+  drill.submittedCount = drill.participants.filter(p => p.submitted).length;
   drill.updatedAt = new Date().toISOString();
   
   res.json({
     success: true,
     message: '签到成功',
+    data: drill
+  });
+});
+
+router.post('/:id/record', (req, res) => {
+  const drill = drills.find(d => d.id === req.params.id);
+  if (!drill) {
+    return res.status(404).json({ success: false, message: '演练不存在' });
+  }
+  
+  const { deptId, deptName, content, attachments } = req.body;
+  let participant = drill.participants.find(p => p.deptId === deptId);
+  
+  if (!participant) {
+    participant = {
+      deptId,
+      deptName: deptName || '',
+      signed: false,
+      signTime: null,
+      submitted: false,
+      submitTime: null,
+      recordContent: null,
+      recordAttachments: []
+    };
+    drill.participants.push(participant);
+  }
+  
+  if (!participant.signed) {
+    participant.signed = true;
+    participant.signTime = new Date().toISOString();
+  }
+  
+  participant.submitted = true;
+  participant.submitTime = new Date().toISOString();
+  participant.recordContent = content || '';
+  participant.recordAttachments = attachments || [];
+  
+  drill.totalParticipants = drill.participants.length;
+  drill.signedCount = drill.participants.filter(p => p.signed).length;
+  drill.submittedCount = drill.participants.filter(p => p.submitted).length;
+  drill.updatedAt = new Date().toISOString();
+  
+  res.json({
+    success: true,
+    message: '演练记录已提交',
     data: drill
   });
 });

@@ -41,6 +41,7 @@ function Dashboard() {
   const [heatmap, setHeatmap] = useState([]);
   const [deptRanking, setDeptRanking] = useState([]);
   const [alarmTypes, setAlarmTypes] = useState([]);
+  const [comparison, setComparison] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const [district, setDistrict] = useState('all');
@@ -93,13 +94,14 @@ function Dashboard() {
       if (!hasDateRange) {
         trendParams.days = days;
       }
-      const [overviewRes, alarmTrendRes, hazardTrendRes, heatmapRes, deptRes, typesRes] = await Promise.all([
+      const [overviewRes, alarmTrendRes, hazardTrendRes, heatmapRes, deptRes, typesRes, comparisonRes] = await Promise.all([
         dashboardAPI.getOverview(commonParams),
         dashboardAPI.getAlarmTrend(trendDays, trendParams),
         dashboardAPI.getHazardTrend(trendDays, trendParams),
         dashboardAPI.getHeatmap(commonParams),
         dashboardAPI.getDeptRanking(commonParams),
         dashboardAPI.getAlarmTypes(commonParams),
+        dashboardAPI.getComparison(commonParams),
       ]);
       
       if (overviewRes.success) setOverview(overviewRes.data);
@@ -108,6 +110,7 @@ function Dashboard() {
       if (heatmapRes.success) setHeatmap(heatmapRes.data);
       if (deptRes.success) setDeptRanking(deptRes.data);
       if (typesRes.success) setAlarmTypes(typesRes.data);
+      if (comparisonRes.success) setComparison(comparisonRes.data);
     } catch (error) {
       message.error('加载数据失败');
     } finally {
@@ -149,152 +152,174 @@ function Dashboard() {
 
   const hasActiveFilter = (district && district !== 'all') || hasDateRange || days !== 7;
 
-  const trendOption = {
-    tooltip: {
-      trigger: 'axis'
-    },
-    legend: {
-      data: ['治安事件', '火灾', '医疗急救', '交通事故'],
-      bottom: 0
-    },
-    grid: {
-      left: '3%',
-      right: '4%',
-      bottom: '15%',
-      top: '10%',
-      containLabel: true
-    },
-    xAxis: {
-      type: 'category',
-      data: alarmTrend.map(item => item.date.slice(5)),
-    },
-    yAxis: {
-      type: 'value'
-    },
-    series: [
-      {
-        name: '治安事件',
-        type: 'line',
-        smooth: true,
-        data: alarmTrend.map(item => item.publicOrder),
-        itemStyle: { color: '#1677ff' },
-        areaStyle: { opacity: 0.1 }
-      },
-      {
-        name: '火灾',
-        type: 'line',
-        smooth: true,
-        data: alarmTrend.map(item => item.fire),
-        itemStyle: { color: '#ff4d4f' },
-        areaStyle: { opacity: 0.1 }
-      },
-      {
-        name: '医疗急救',
-        type: 'line',
-        smooth: true,
-        data: alarmTrend.map(item => item.medical),
-        itemStyle: { color: '#52c41a' },
-        areaStyle: { opacity: 0.1 }
-      },
-      {
-        name: '交通事故',
-        type: 'line',
-        smooth: true,
-        data: alarmTrend.map(item => item.traffic),
-        itemStyle: { color: '#faad14' },
-        areaStyle: { opacity: 0.1 }
-      }
-    ]
+  const renderDiffTag = (diffValue) => {
+    if (diffValue === undefined || diffValue === null) return null;
+    const isPositive = diffValue >= 0;
+    return (
+      <Tag
+        color={isPositive ? 'green' : 'red'}
+        style={{ marginTop: 4, border: 'none', padding: '2px 8px', borderRadius: 4 }}
+      >
+        {isPositive ? '↑' : '↓'} {Math.abs(diffValue).toFixed(2)}%
+      </Tag>
+    );
   };
 
-  const hazardTrendOption = {
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: {
-        type: 'shadow'
-      }
-    },
-    legend: {
-      data: ['已提交', '处理中', '已完成'],
-      bottom: 0
-    },
-    grid: {
-      left: '3%',
-      right: '4%',
-      bottom: '15%',
-      top: '10%',
-      containLabel: true
-    },
-    xAxis: {
-      type: 'category',
-      data: hazardTrend.map(item => item.date.slice(5)),
-    },
-    yAxis: {
-      type: 'value'
-    },
-    series: [
-      {
-        name: '已提交',
-        type: 'bar',
-        stack: 'total',
-        data: hazardTrend.map(item => item.submitted),
-        itemStyle: { color: '#faad14' }
+  const trendOption = useMemo(() => {
+    const safeTrend = alarmTrend || [];
+    return {
+      tooltip: {
+        trigger: 'axis'
       },
-      {
-        name: '处理中',
-        type: 'bar',
-        stack: 'total',
-        data: hazardTrend.map(item => item.processing),
-        itemStyle: { color: '#1677ff' }
+      legend: {
+        data: ['治安事件', '火灾', '医疗急救', '交通事故'],
+        bottom: 0
       },
-      {
-        name: '已完成',
-        type: 'bar',
-        stack: 'total',
-        data: hazardTrend.map(item => item.completed),
-        itemStyle: { color: '#52c41a' }
-      }
-    ]
-  };
+      grid: {
+        left: '3%',
+        right: '4%',
+        bottom: '15%',
+        top: '10%',
+        containLabel: true
+      },
+      xAxis: {
+        type: 'category',
+        data: safeTrend.map(item => item.date.slice(5)),
+      },
+      yAxis: {
+        type: 'value'
+      },
+      series: [
+        {
+          name: '治安事件',
+          type: 'line',
+          smooth: true,
+          data: safeTrend.map(item => item.publicOrder),
+          itemStyle: { color: '#1677ff' },
+          areaStyle: { opacity: 0.1 }
+        },
+        {
+          name: '火灾',
+          type: 'line',
+          smooth: true,
+          data: safeTrend.map(item => item.fire),
+          itemStyle: { color: '#ff4d4f' },
+          areaStyle: { opacity: 0.1 }
+        },
+        {
+          name: '医疗急救',
+          type: 'line',
+          smooth: true,
+          data: safeTrend.map(item => item.medical),
+          itemStyle: { color: '#52c41a' },
+          areaStyle: { opacity: 0.1 }
+        },
+        {
+          name: '交通事故',
+          type: 'line',
+          smooth: true,
+          data: safeTrend.map(item => item.traffic),
+          itemStyle: { color: '#faad14' },
+          areaStyle: { opacity: 0.1 }
+        }
+      ]
+    };
+  }, [alarmTrend]);
 
-  const typePieOption = {
-    tooltip: {
-      trigger: 'item'
-    },
-    legend: {
-      orient: 'vertical',
-      right: 10,
-      top: 'center'
-    },
-    series: [
-      {
-        type: 'pie',
-        radius: ['40%', '70%'],
-        center: ['35%', '50%'],
-        avoidLabelOverlap: false,
-        itemStyle: {
-          borderRadius: 4,
-          borderColor: '#fff',
-          borderWidth: 2
+  const hazardTrendOption = useMemo(() => {
+    const safeTrend = hazardTrend || [];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: {
+          type: 'shadow'
+        }
+      },
+      legend: {
+        data: ['已提交', '处理中', '已完成'],
+        bottom: 0
+      },
+      grid: {
+        left: '3%',
+        right: '4%',
+        bottom: '15%',
+        top: '10%',
+        containLabel: true
+      },
+      xAxis: {
+        type: 'category',
+        data: safeTrend.map(item => item.date.slice(5)),
+      },
+      yAxis: {
+        type: 'value'
+      },
+      series: [
+        {
+          name: '已提交',
+          type: 'bar',
+          stack: 'total',
+          data: safeTrend.map(item => item.submitted),
+          itemStyle: { color: '#faad14' }
         },
-        label: {
-          show: false
+        {
+          name: '处理中',
+          type: 'bar',
+          stack: 'total',
+          data: safeTrend.map(item => item.processing),
+          itemStyle: { color: '#1677ff' }
         },
-        emphasis: {
+        {
+          name: '已完成',
+          type: 'bar',
+          stack: 'total',
+          data: safeTrend.map(item => item.completed),
+          itemStyle: { color: '#52c41a' }
+        }
+      ]
+    };
+  }, [hazardTrend]);
+
+  const typePieOption = useMemo(() => {
+    const safeTypes = alarmTypes || [];
+    return {
+      tooltip: {
+        trigger: 'item'
+      },
+      legend: {
+        orient: 'vertical',
+        right: 10,
+        top: 'center'
+      },
+      series: [
+        {
+          type: 'pie',
+          radius: ['40%', '70%'],
+          center: ['35%', '50%'],
+          avoidLabelOverlap: false,
+          itemStyle: {
+            borderRadius: 4,
+            borderColor: '#fff',
+            borderWidth: 2
+          },
           label: {
-            show: true,
-            fontSize: 14,
-            fontWeight: 'bold'
-          }
-        },
-        data: alarmTypes.map(item => ({
-          value: item.count,
-          name: item.name
-        }))
-      }
-    ],
-    color: ['#1677ff', '#ff4d4f', '#52c41a', '#faad14']
-  };
+            show: false
+          },
+          emphasis: {
+            label: {
+              show: true,
+              fontSize: 14,
+              fontWeight: 'bold'
+            }
+          },
+          data: safeTypes.map(item => ({
+            value: item.count,
+            name: item.name
+          }))
+        }
+      ],
+      color: ['#1677ff', '#ff4d4f', '#52c41a', '#faad14']
+    };
+  }, [alarmTypes]);
 
   const deptTableColumns = [
     {
@@ -333,7 +358,7 @@ function Dashboard() {
       title: '办结率',
       dataIndex: 'resolveRate',
       render: (rate) => (
-        <span>{rate}%</span>
+        <span>{rate || 0}%</span>
       ),
       sorter: (a, b) => a.resolveRate - b.resolveRate
     },
@@ -341,56 +366,127 @@ function Dashboard() {
       title: '平均响应时间',
       dataIndex: 'avgResponseTime',
       render: (time) => (
-        <span>{time} 分钟</span>
+        <span>{time || 0} 分钟</span>
       ),
       sorter: (a, b) => a.avgResponseTime - b.avgResponseTime
     }
   ];
 
+  const alarmTypeCompareColumns = [
+    {
+      title: '类型名称',
+      dataIndex: 'name',
+    },
+    {
+      title: '当前数量',
+      dataIndex: 'current',
+      render: (val) => val || 0,
+    },
+    {
+      title: '上一周期',
+      dataIndex: 'previous',
+      render: (val) => val || 0,
+    },
+    {
+      title: '差值',
+      dataIndex: 'diff',
+      render: (val) => {
+        if (val === undefined || val === null) return <span>0</span>;
+        const isPositive = val >= 0;
+        return (
+          <Tag color={isPositive ? 'green' : 'red'} style={{ border: 'none' }}>
+            {isPositive ? '+' : ''}{val}
+          </Tag>
+        );
+      }
+    }
+  ];
+
+  const deptCompareColumns = [
+    {
+      title: '部门名称',
+      dataIndex: 'deptName',
+    },
+    {
+      title: '当前办结率',
+      dataIndex: 'currentRate',
+      render: (val) => `${val || 0}%`,
+    },
+    {
+      title: '上一周期办结率',
+      dataIndex: 'previousRate',
+      render: (val) => `${val || 0}%`,
+    },
+    {
+      title: '差值',
+      dataIndex: 'rateDiff',
+      render: (val) => {
+        if (val === undefined || val === null) return <span>0</span>;
+        const isPositive = val >= 0;
+        return (
+          <Tag color={isPositive ? 'green' : 'red'} style={{ border: 'none' }}>
+            {isPositive ? '+' : ''}{val}%
+          </Tag>
+        );
+      }
+    }
+  ];
+
   const statCards = [
     { 
-      title: '今日报警', 
-      value: overview.todayAlarms, 
+      title: '警情总数', 
+      value: overview.totalAlarms, 
       icon: <BellOutlined />, 
       color: '#ff4d4f',
-      bg: '#fff1f0'
+      bg: '#fff1f0',
+      diffKey: 'totalAlarms'
     },
     { 
-      title: '今日隐患', 
-      value: overview.todayHazards, 
+      title: '隐患总数', 
+      value: overview.totalHazards, 
       icon: <WarningOutlined />, 
       color: '#faad14',
-      bg: '#fffbe6'
+      bg: '#fffbe6',
+      diffKey: 'totalHazards'
     },
     { 
       title: '待处理报警', 
       value: overview.pendingAlarms, 
       icon: <ClockCircleOutlined />, 
       color: '#1677ff',
-      bg: '#e6f4ff'
+      bg: '#e6f4ff',
+      diffKey: 'pendingAlarms'
     },
     { 
-      title: '超期隐患', 
-      value: overview.overdueHazards, 
+      title: '待处理隐患', 
+      value: overview.pendingHazards, 
       icon: <FireOutlined />, 
       color: '#ff4d4f',
-      bg: '#fff1f0'
+      bg: '#fff1f0',
+      diffKey: 'pendingHazards'
     },
     { 
-      title: '平均响应时间', 
-      value: `${overview.avgResponseTime || 0}分钟`, 
-      icon: <ClockCircleOutlined />, 
-      color: '#52c41a',
-      bg: '#f6ffed'
-    },
-    { 
-      title: '进行中演练', 
-      value: overview.ongoingDrills, 
+      title: '警情办结率', 
+      value: `${overview.alarmCloseRate || 0}%`, 
       icon: <SafetyOutlined />, 
+      color: '#52c41a',
+      bg: '#f6ffed',
+      diffKey: 'alarmCloseRate'
+    },
+    { 
+      title: '隐患办结率', 
+      value: `${overview.hazardCloseRate || 0}%`, 
+      icon: <RiseOutlined />, 
       color: '#722ed1',
-      bg: '#f9f0ff'
+      bg: '#f9f0ff',
+      diffKey: 'hazardCloseRate'
     },
   ];
+
+  const safeAlarmTypes = comparison?.alarmTypes || [];
+  const safeHazard = comparison?.hazard || { current: {}, previous: {}, diff: {} };
+  const safeDepartments = comparison?.departments || [];
+  const safeOverviewDiff = comparison?.overview?.diff || {};
 
   return (
     <div>
@@ -489,6 +585,7 @@ function Dashboard() {
                   <div style={{ fontSize: 13, color: 'rgba(0,0,0,0.45)' }}>
                     {card.title}
                   </div>
+                  {renderDiffTag(safeOverviewDiff[card.diffKey])}
                 </div>
                 <div style={{
                   width: 44,
@@ -633,7 +730,7 @@ function Dashboard() {
 
       <Card 
         title={`${district === 'all' ? '全市' : district} ${shortTimeLabel}部门响应排名`} 
-        style={{ borderRadius: 12 }}
+        style={{ borderRadius: 12, marginBottom: 24 }}
         loading={loading}
       >
         <Table
@@ -643,6 +740,79 @@ function Dashboard() {
           pagination={false}
           size="middle"
         />
+      </Card>
+
+      <Card 
+        title={`${district === 'all' ? '全市' : district} 对比分析（环比上一周期）`} 
+        style={{ borderRadius: 12, marginBottom: 24 }}
+        loading={loading}
+      >
+        <Row gutter={[16, 16]}>
+          <Col xs={24} lg={12}>
+            <Card 
+              title="警情类型对比" 
+              size="small" 
+              style={{ borderRadius: 8, height: '100%' }}
+            >
+              <Table
+                columns={alarmTypeCompareColumns}
+                dataSource={safeAlarmTypes}
+                rowKey="type"
+                pagination={false}
+                size="small"
+              />
+            </Card>
+          </Col>
+          <Col xs={24} lg={12}>
+            <Card 
+              title="隐患办结对比" 
+              size="small" 
+              style={{ borderRadius: 8, height: '100%' }}
+            >
+              <Row gutter={[16, 16]}>
+                <Col span={8}>
+                  <Statistic 
+                    title="隐患总数" 
+                    value={safeHazard.current?.total || 0} 
+                    suffix={` / ${safeHazard.previous?.total || 0}`}
+                  />
+                  {renderDiffTag(safeHazard.diff?.total)}
+                </Col>
+                <Col span={8}>
+                  <Statistic 
+                    title="已办结" 
+                    value={safeHazard.current?.completed || 0} 
+                    suffix={` / ${safeHazard.previous?.completed || 0}`}
+                  />
+                  {renderDiffTag(safeHazard.diff?.completed)}
+                </Col>
+                <Col span={8}>
+                  <Statistic 
+                    title="办结率" 
+                    value={safeHazard.current?.completeRate || 0} 
+                    suffix={`% / ${safeHazard.previous?.completeRate || 0}%`}
+                  />
+                  {renderDiffTag(safeHazard.diff?.completeRate)}
+                </Col>
+              </Row>
+            </Card>
+          </Col>
+          <Col xs={24}>
+            <Card 
+              title="部门绩效对比" 
+              size="small" 
+              style={{ borderRadius: 8 }}
+            >
+              <Table
+                columns={deptCompareColumns}
+                dataSource={safeDepartments}
+                rowKey="deptId"
+                pagination={false}
+                size="small"
+              />
+            </Card>
+          </Col>
+        </Row>
       </Card>
     </div>
   );

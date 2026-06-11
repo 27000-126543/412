@@ -53,6 +53,9 @@ function DrillManage() {
   const [departments, setDepartments] = useState([]);
   const [form] = Form.useForm();
   const [summaryForm] = Form.useForm();
+  const [submitRecordVisible, setSubmitRecordVisible] = useState(false);
+  const [submitRecordForm] = Form.useForm();
+  const [submitRecordLoading, setSubmitRecordLoading] = useState(false);
 
   useEffect(() => {
     loadDrills();
@@ -156,15 +159,49 @@ function DrillManage() {
     }
   };
 
+  const openSubmitRecord = (participant) => {
+    submitRecordForm.resetFields();
+    if (participant) {
+      submitRecordForm.setFieldsValue({
+        deptId: participant.deptId,
+        deptName: participant.deptName,
+      });
+    }
+    setSubmitRecordVisible(true);
+  };
+
+  const submitRecord = async (values) => {
+    if (!selectedDrill) return;
+    setSubmitRecordLoading(true);
+    try {
+      const res = await drillAPI.submitRecord(selectedDrill.id, {
+        deptId: values.deptId,
+        deptName: values.deptName,
+        content: values.content,
+        attachments: values.attachments ? values.attachments.split('\n').filter(Boolean) : [],
+      });
+      if (res.success) {
+        message.success('记录提交成功');
+        setSubmitRecordVisible(false);
+        await loadDrills();
+        if (detailVisible && selectedDrill) {
+          await viewDetail({ id: selectedDrill.id });
+        }
+      }
+    } catch (error) {
+      message.error(error.response?.data?.message || '提交失败');
+    } finally {
+      setSubmitRecordLoading(false);
+    }
+  };
+
   const submitCreate = async (values) => {
     try {
       const participants = (values.participants || []).map(deptId => {
         const dept = departments.find(d => d.id === deptId);
         return {
           deptId,
-          deptName: dept?.name || '',
-          signed: false,
-          signTime: null
+          deptName: dept?.name || ''
         };
       });
 
@@ -397,7 +434,16 @@ function DrillManage() {
       </Card>
 
       <Modal
-        title="演练详情"
+        title={
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+            <span>演练详情</span>
+            {selectedDrill && selectedDrill.status === 'ongoing' && (selectedDrill.participants || []).some(p => p.signed && !p.submitted) && (
+              <Button type="primary" size="small" icon={<SendOutlined />} onClick={() => openSubmitRecord()}>
+                提交演练记录
+              </Button>
+            )}
+          </div>
+        }
         open={detailVisible}
         onCancel={() => setDetailVisible(false)}
         footer={null}
@@ -445,21 +491,21 @@ function DrillManage() {
                 </span>
                 <span style={{ fontWeight: 400, fontSize: 13 }}>
                   <span style={{ color: 'rgba(0,0,0,0.45)' }}>签到 </span>
-                  <span style={{ color: selectedDrill.signedCount === selectedDrill.totalParticipants ? '#52c41a' : '#faad14' }}>
-                    {selectedDrill.signedCount}
+                  <span style={{ color: (selectedDrill.signedCount ?? 0) === (selectedDrill.totalParticipants ?? 0) && (selectedDrill.totalParticipants ?? 0) > 0 ? '#52c41a' : '#faad14' }}>
+                    {selectedDrill.signedCount ?? 0}
                   </span>
-                  <span style={{ color: 'rgba(0,0,0,0.45)' }}>/{selectedDrill.totalParticipants} · </span>
+                  <span style={{ color: 'rgba(0,0,0,0.45)' }}>/{selectedDrill.totalParticipants ?? 0} · </span>
                   <span style={{ color: 'rgba(0,0,0,0.45)' }}>记录提交 </span>
-                  <span style={{ color: (selectedDrill.submittedCount ?? 0) === selectedDrill.totalParticipants ? '#52c41a' : '#faad14' }}>
+                  <span style={{ color: (selectedDrill.submittedCount ?? 0) === (selectedDrill.totalParticipants ?? 0) && (selectedDrill.totalParticipants ?? 0) > 0 ? '#52c41a' : '#faad14' }}>
                     {selectedDrill.submittedCount ?? 0}
                   </span>
-                  <span style={{ color: 'rgba(0,0,0,0.45)' }}>/{selectedDrill.totalParticipants} · </span>
+                  <span style={{ color: 'rgba(0,0,0,0.45)' }}>/{selectedDrill.totalParticipants ?? 0} · </span>
                   <span style={{ color: 'rgba(0,0,0,0.45)' }}>完成率 </span>
                   <span style={{ 
-                    color: ((selectedDrill.submittedCount ?? 0) / (selectedDrill.totalParticipants || 1)) >= 0.8 ? '#52c41a' : '#faad14',
+                    color: (selectedDrill.totalParticipants ?? 0) > 0 && ((selectedDrill.submittedCount ?? 0) / (selectedDrill.totalParticipants ?? 0)) >= 0.8 ? '#52c41a' : '#faad14',
                     fontWeight: 600
                   }}>
-                    {Math.round(((selectedDrill.submittedCount ?? 0) / (selectedDrill.totalParticipants || 1)) * 100)}%
+                    {(selectedDrill.totalParticipants ?? 0) > 0 ? Math.round(((selectedDrill.submittedCount ?? 0) / (selectedDrill.totalParticipants ?? 0)) * 100) : 0}%
                   </span>
                 </span>
               </div>
@@ -474,9 +520,9 @@ function DrillManage() {
               }}>
                 <div 
                   style={{ 
-                    width: `${Math.round(((selectedDrill.submittedCount ?? 0) / (selectedDrill.totalParticipants || 1)) * 100)}%`, 
+                    width: `${(selectedDrill.totalParticipants ?? 0) > 0 ? Math.round(((selectedDrill.submittedCount ?? 0) / (selectedDrill.totalParticipants ?? 0)) * 100) : 0}%`, 
                     height: '100%', 
-                    background: ((selectedDrill.submittedCount ?? 0) / (selectedDrill.totalParticipants || 1)) >= 0.8 ? '#52c41a' : '#faad14',
+                    background: (selectedDrill.totalParticipants ?? 0) > 0 && ((selectedDrill.submittedCount ?? 0) / (selectedDrill.totalParticipants ?? 0)) >= 0.8 ? '#52c41a' : '#faad14',
                     borderRadius: 4,
                     transition: 'width 0.3s'
                   }}
@@ -491,20 +537,38 @@ function DrillManage() {
                 dataSource={(selectedDrill.participants || []).filter(p => p.signed && p.submitted)}
                 locale={{ emptyText: '暂无已提交记录单位' }}
                 renderItem={(item) => (
-                  <List.Item style={{ paddingLeft: 8 }}>
-                    <span>
-                      <span style={{ color: '#52c41a', marginRight: 6 }}>●</span>
-                      {item.deptName}
-                    </span>
-                    <Space size={4}>
-                      <Tag color="success">
-                        {item.signTime ? dayjs(item.signTime).format('MM-DD HH:mm') : '已签到'}
-                      </Tag>
-                      <Tag color="green" style={{ borderColor: '#b7eb8f', background: '#f6ffed', color: '#389e0d' }}>
-                        ✔ 记录已提交
-                        {item.submitTime ? ' · ' + dayjs(item.submitTime).slice(5, 16) : ''}
-                      </Tag>
-                    </Space>
+                  <List.Item style={{ paddingLeft: 8, flexDirection: 'column', alignItems: 'flex-start' }}>
+                    <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>
+                        <span style={{ color: '#52c41a', marginRight: 6 }}>●</span>
+                        {item.deptName}
+                      </span>
+                      <Space size={4}>
+                        <Tag color="success">
+                          {item.signTime ? dayjs(item.signTime).format('MM-DD HH:mm') : '已签到'}
+                        </Tag>
+                        <Tag color="green" style={{ borderColor: '#b7eb8f', background: '#f6ffed', color: '#389e0d' }}>
+                          ✔ 记录已提交
+                          {item.submitTime ? ' · ' + dayjs(item.submitTime).format('MM-DD HH:mm') : ''}
+                        </Tag>
+                      </Space>
+                    </div>
+                    {item.recordContent && (
+                      <div style={{ marginTop: 6, marginLeft: 20, padding: '8px 12px', background: '#f6ffed', borderRadius: 4, fontSize: 13, width: 'calc(100% - 20px)' }}>
+                        <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12, marginBottom: 4 }}>记录内容</div>
+                        {item.recordContent}
+                      </div>
+                    )}
+                    {item.recordAttachments && item.recordAttachments.length > 0 && (
+                      <div style={{ marginTop: 4, marginLeft: 20, fontSize: 12, width: 'calc(100% - 20px)' }}>
+                        <span style={{ color: 'rgba(0,0,0,0.45)' }}>附件：</span>
+                        {item.recordAttachments.map((att, idx) => (
+                          <span key={idx} style={{ color: '#1890ff', marginRight: 8 }}>
+                            📎 {typeof att === 'string' ? att : (att.name || att.fileName || '附件')}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </List.Item>
                 )}
               />
@@ -522,7 +586,20 @@ function DrillManage() {
                         size="small"
                         dataSource={signedNotSubmitted}
                         renderItem={(item) => (
-                          <List.Item style={{ paddingLeft: 8 }}>
+                          <List.Item
+                            style={{ paddingLeft: 8 }}
+                            actions={[
+                              <Button
+                                key="submit"
+                                type="link"
+                                size="small"
+                                icon={<SendOutlined />}
+                                onClick={() => openSubmitRecord(item)}
+                              >
+                                提交记录
+                              </Button>
+                            ]}
+                          >
                             <span>
                               <span style={{ color: '#faad14', marginRight: 6 }}>●</span>
                               {item.deptName}
@@ -718,6 +795,59 @@ function DrillManage() {
             rules={[{ required: true, message: '请输入改进措施' }]}
           >
             <TextArea rows={3} placeholder="请输入改进措施和建议..." maxLength={500} showCount />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="提交演练记录"
+        open={submitRecordVisible}
+        onCancel={() => setSubmitRecordVisible(false)}
+        onOk={() => submitRecordForm.submit()}
+        okText="提交"
+        cancelText="取消"
+        confirmLoading={submitRecordLoading}
+        width={500}
+      >
+        <Form
+          form={submitRecordForm}
+          layout="vertical"
+          onFinish={submitRecord}
+        >
+          <Form.Item
+            label="参演单位"
+            name="deptId"
+            rules={[{ required: true, message: '请选择参演单位' }]}
+          >
+            <Select
+              placeholder="请选择参演单位（已签到未提交）"
+              onChange={(value) => {
+                const dept = (selectedDrill?.participants || []).find(p => p.deptId === value);
+                submitRecordForm.setFieldsValue({ deptName: dept?.deptName || '' });
+              }}
+            >
+              {selectedDrill && (selectedDrill.participants || [])
+                .filter(p => p.signed && !p.submitted)
+                .map(p => (
+                  <Option key={p.deptId} value={p.deptId}>{p.deptName}</Option>
+                ))}
+            </Select>
+          </Form.Item>
+
+          <Form.Item name="deptName" hidden>
+            <Input />
+          </Form.Item>
+
+          <Form.Item
+            label="内容说明"
+            name="content"
+            rules={[{ required: true, message: '请输入内容说明' }]}
+          >
+            <TextArea rows={4} placeholder="请输入演练记录内容说明..." maxLength={1000} showCount />
+          </Form.Item>
+
+          <Form.Item label="附件说明（可选，每行一个）" name="attachments">
+            <TextArea rows={3} placeholder="请输入附件说明，每行一个..." />
           </Form.Item>
         </Form>
       </Modal>

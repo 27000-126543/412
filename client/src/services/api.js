@@ -65,6 +65,7 @@ export const drillAPI = {
   publishDrill: (id) => api.post(`/drills/${id}/publish`),
   startDrill: (id) => api.post(`/drills/${id}/start`),
   signInDrill: (id, deptId) => api.post(`/drills/${id}/signin`, { deptId }),
+  submitRecord: (id, data) => api.post(`/drills/${id}/record`, data),
   submitSummary: (id, data) => api.post(`/drills/${id}/summary`, data),
 };
 
@@ -76,6 +77,7 @@ export const dashboardAPI = {
   getDeptRanking: (params) => api.get('/dashboard/department-ranking', { params }),
   getAlarmTypes: (params) => api.get('/dashboard/alarm-types', { params }),
   getPrediction: (days, params) => api.get('/dashboard/prediction', { params: { days, ...params } }),
+  getComparison: (params) => api.get('/dashboard/comparison', { params }),
 };
 
 export const reportAPI = {

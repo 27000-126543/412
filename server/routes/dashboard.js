@@ -91,11 +91,27 @@ router.get('/alarm-trend', (req, res) => {
 
   const filteredAlarms = applyFilters(alarms, req);
 
-  for (let i = numDays - 1; i >= 0; i--) {
-    const date = new Date();
-    date.setDate(date.getDate() - i);
-    date.setHours(0, 0, 0, 0);
+  let dates = [];
+  if (startDate && endDate) {
+    const start = new Date(startDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(endDate);
+    end.setHours(23, 59, 59, 999);
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      dates.push(new Date(cursor));
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  } else {
+    for (let i = numDays - 1; i >= 0; i--) {
+      const date = new Date();
+      date.setDate(date.getDate() - i);
+      date.setHours(0, 0, 0, 0);
+      dates.push(date);
+    }
+  }
 
+  dates.forEach((date) => {
     const nextDate = new Date(date);
     nextDate.setDate(nextDate.getDate() + 1);
 
@@ -117,27 +133,43 @@ router.get('/alarm-trend', (req, res) => {
       medical,
       traffic
     });
-  }
+  });
 
   res.json({
     success: true,
     data: result,
-    appliedFilters: { district: district || null, days: numDays }
+    appliedFilters: { district: district || null, days: numDays, startDate: startDate || null, endDate: endDate || null }
   });
 });
 
 router.get('/hazard-trend', (req, res) => {
-  const { days = 7, district } = req.query;
+  const { days = 7, district, startDate, endDate } = req.query;
   const numDays = parseInt(days);
   const result = [];
 
   const filteredHazards = applyFilters(hazards, req);
 
-  for (let i = numDays - 1; i >= 0; i--) {
-    const date = new Date();
-    date.setDate(date.getDate() - i);
-    date.setHours(0, 0, 0, 0);
+  let dates = [];
+  if (startDate && endDate) {
+    const start = new Date(startDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(endDate);
+    end.setHours(23, 59, 59, 999);
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      dates.push(new Date(cursor));
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  } else {
+    for (let i = numDays - 1; i >= 0; i--) {
+      const date = new Date();
+      date.setDate(date.getDate() - i);
+      date.setHours(0, 0, 0, 0);
+      dates.push(date);
+    }
+  }
 
+  dates.forEach((date) => {
     const nextDate = new Date(date);
     nextDate.setDate(nextDate.getDate() + 1);
 
@@ -153,7 +185,7 @@ router.get('/hazard-trend', (req, res) => {
       processing: dayHazards.filter(h => h.status === 'processing' || h.status === 'assigned').length,
       completed: dayHazards.filter(h => h.status === 'completed' || h.status === 'confirmed').length
     });
-  }
+  });
 
   res.json({
     success: true,
@@ -353,6 +385,262 @@ router.get('/prediction', (req, res) => {
       suggestions,
       confidence: 0.85,
       appliedFilters: { district: district || null, days: numDays }
+    }
+  });
+});
+
+function computeOverviewStats(dataAlarms, dataHazards) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const allAlarms = [...dataAlarms];
+  const allHazards = [...dataHazards];
+
+  const todayAlarms = allAlarms.filter(a => new Date(a.createdAt) >= today);
+  const todayHazards = allHazards.filter(h => new Date(h.createdAt) >= today);
+
+  const pendingAlarms = allAlarms.filter(a => a.status === 'pending' || a.status === 'dispatched').length;
+  const pendingHazards = allHazards.filter(h => h.status === 'submitted' || h.status === 'assigned').length;
+  const overdueHazards = allHazards.filter(h => h.isOverdue).length;
+
+  const closedAlarms = allAlarms.filter(a => a.status === 'closed' || a.status === 'resolved').length;
+  const alarmCloseRate = allAlarms.length > 0 ? ((closedAlarms / allAlarms.length) * 100).toFixed(1) : '0.0';
+
+  const confirmedHazards = allHazards.filter(h => h.status === 'confirmed').length;
+  const hazardCloseRate = allHazards.length > 0 ? ((confirmedHazards / allHazards.length) * 100).toFixed(1) : '0.0';
+
+  const avgResponseTime = (() => {
+    const withResponse = allAlarms.filter(a => a.responseTime);
+    if (withResponse.length === 0) return 0;
+    return (withResponse.reduce((sum, a) => sum + a.responseTime, 0) / withResponse.length).toFixed(1);
+  })();
+
+  const avgSatisfaction = (() => {
+    const withSat = [...allAlarms, ...allHazards].filter(x => x.satisfaction);
+    if (withSat.length === 0) return 0;
+    return (withSat.reduce((sum, x) => sum + x.satisfaction, 0) / withSat.length).toFixed(1);
+  })();
+
+  return {
+    totalAlarms: allAlarms.length,
+    totalHazards: allHazards.length,
+    todayAlarms: todayAlarms.length,
+    todayHazards: todayHazards.length,
+    pendingAlarms,
+    pendingHazards,
+    overdueHazards,
+    alarmCloseRate,
+    hazardCloseRate,
+    avgResponseTime: parseFloat(avgResponseTime),
+    avgSatisfaction: parseFloat(avgSatisfaction)
+  };
+}
+
+function getDateRangeBoundary(req) {
+  const { startDate, endDate, days } = req.query;
+  if (startDate && endDate) {
+    const s = new Date(startDate); s.setHours(0, 0, 0, 0);
+    const e = new Date(endDate); e.setHours(23, 59, 59, 999);
+    return { start: s, end: e };
+  }
+  const num = parseInt(days) || 7;
+  const e = new Date(); e.setHours(23, 59, 59, 999);
+  const s = new Date();
+  s.setDate(s.getDate() - num + 1);
+  s.setHours(0, 0, 0, 0);
+  return { start: s, end: e };
+}
+
+function computeAlarmTypes(dataAlarms) {
+  const typeStats = {};
+  dataAlarms.forEach(a => {
+    if (!typeStats[a.typeName]) {
+      typeStats[a.typeName] = { name: a.typeName, type: a.type, count: 0, resolved: 0, pending: 0 };
+    }
+    typeStats[a.typeName].count++;
+    if (a.status === 'resolved' || a.status === 'closed') {
+      typeStats[a.typeName].resolved++;
+    } else {
+      typeStats[a.typeName].pending++;
+    }
+  });
+  return Object.values(typeStats).sort((a, b) => b.count - a.count);
+}
+
+function computeHazardStats(dataHazards) {
+  const typeStats = {};
+  dataHazards.forEach(h => {
+    if (!typeStats[h.typeName]) {
+      typeStats[h.typeName] = { name: h.typeName, type: h.type, count: 0, completed: 0, pending: 0 };
+    }
+    typeStats[h.typeName].count++;
+    if (h.status === 'completed' || h.status === 'confirmed') {
+      typeStats[h.typeName].completed++;
+    } else {
+      typeStats[h.typeName].pending++;
+    }
+  });
+  const list = Object.values(typeStats).sort((a, b) => b.count - a.count);
+  const total = list.reduce((s, x) => s + x.count, 0);
+  const completed = list.reduce((s, x) => s + x.completed, 0);
+  const completeRate = total > 0 ? ((completed / total) * 100).toFixed(1) : '0.0';
+  return { list, total, completed, completeRate };
+}
+
+function computeDeptRanking(dataAlarms, dataHazards) {
+  const { departments: deptList } = require('../data/mockData');
+  const deptMap = {};
+  deptList.forEach(dept => {
+    deptMap[dept.id] = {
+      deptId: dept.id,
+      deptName: dept.name,
+      resolved: 0,
+      total: 0,
+      avgResponse: 0,
+      responseCount: 0
+    };
+  });
+
+  dataAlarms.forEach(a => {
+    if (!a.handlerDeptId || !deptMap[a.handlerDeptId]) return;
+    deptMap[a.handlerDeptId].total++;
+    if (a.status === 'resolved' || a.status === 'closed') {
+      deptMap[a.handlerDeptId].resolved++;
+    }
+    if (a.responseTime) {
+      deptMap[a.handlerDeptId].avgResponse += a.responseTime;
+      deptMap[a.handlerDeptId].responseCount++;
+    }
+  });
+
+  dataHazards.forEach(h => {
+    if (!h.assignedDeptId || !deptMap[h.assignedDeptId]) return;
+    deptMap[h.assignedDeptId].total++;
+    if (h.status === 'completed' || h.status === 'confirmed') {
+      deptMap[h.assignedDeptId].resolved++;
+    }
+  });
+
+  return Object.values(deptMap).filter(d => d.total > 0).map(dept => ({
+    ...dept,
+    resolveRate: dept.total > 0 ? ((dept.resolved / dept.total) * 100).toFixed(1) : '0.0',
+    avgResponse: dept.responseCount > 0 ? parseFloat((dept.avgResponse / dept.responseCount).toFixed(1)) : 0
+  })).sort((a, b) => parseFloat(b.resolveRate) - parseFloat(a.resolveRate));
+}
+
+router.get('/comparison', (req, res) => {
+  const { district } = req.query;
+
+  const { start: curStart, end: curEnd } = getDateRangeBoundary(req);
+  const curRangeDays = Math.ceil((curEnd - curStart) / (24 * 60 * 60 * 1000)) || 1;
+
+  const prevEnd = new Date(curStart);
+  prevEnd.setDate(prevEnd.getDate() - 1);
+  prevEnd.setHours(23, 59, 59, 999);
+  const prevStart = new Date(prevEnd);
+  prevStart.setDate(prevStart.getDate() - curRangeDays + 1);
+  prevStart.setHours(0, 0, 0, 0);
+
+  function filterByRange(list, s, e, dateField = 'createdAt') {
+    return list.filter(item => {
+      const d = new Date(item[dateField]);
+      return d >= s && d <= e;
+    });
+  }
+
+  function filterByDistrict(list) {
+    if (!district) return list;
+    return list.filter(item => item.district === district);
+  }
+
+  const districtAlarms = filterByDistrict(alarms);
+  const districtHazards = filterByDistrict(hazards);
+
+  const curAlarms = filterByRange(districtAlarms, curStart, curEnd);
+  const curHazards = filterByRange(districtHazards, curStart, curEnd);
+  const prevAlarms = filterByRange(districtAlarms, prevStart, prevEnd);
+  const prevHazards = filterByRange(districtHazards, prevStart, prevEnd);
+
+  const curOverview = computeOverviewStats(curAlarms, curHazards);
+  const prevOverview = computeOverviewStats(prevAlarms, prevHazards);
+
+  const curAlarmTypes = computeAlarmTypes(curAlarms);
+  const prevAlarmTypes = computeAlarmTypes(prevAlarms);
+  const alarmTypesMap = {};
+  [...curAlarmTypes, ...prevAlarmTypes].forEach(t => {
+    if (!alarmTypesMap[t.type]) {
+      alarmTypesMap[t.type] = { name: t.name, type: t.type, current: 0, previous: 0 };
+    }
+  });
+  curAlarmTypes.forEach(t => { if (alarmTypesMap[t.type]) alarmTypesMap[t.type].current = t.count; });
+  prevAlarmTypes.forEach(t => { if (alarmTypesMap[t.type]) alarmTypesMap[t.type].previous = t.count; });
+
+  const curHazard = computeHazardStats(curHazards);
+  const prevHazard = computeHazardStats(prevHazards);
+
+  const curDept = computeDeptRanking(curAlarms, curHazards);
+  const prevDept = computeDeptRanking(prevAlarms, prevHazards);
+  const deptMap = {};
+  [...curDept, ...prevDept].forEach(d => {
+    if (!deptMap[d.deptId]) {
+      deptMap[d.deptId] = { deptId: d.deptId, deptName: d.deptName, currentRate: 0, currentTotal: 0, previousRate: 0, previousTotal: 0 };
+    }
+  });
+  curDept.forEach(d => { if (deptMap[d.deptId]) { deptMap[d.deptId].currentRate = parseFloat(d.resolveRate); deptMap[d.deptId].currentTotal = d.total; } });
+  prevDept.forEach(d => { if (deptMap[d.deptId]) { deptMap[d.deptId].previousRate = parseFloat(d.resolveRate); deptMap[d.deptId].previousTotal = d.total; } });
+
+  function diff(cur, prev) {
+    const c = Number(cur) || 0;
+    const p = Number(prev) || 0;
+    if (p === 0 && c === 0) return 0;
+    if (p === 0) return 100;
+    return parseFloat(((c - p) / p * 100).toFixed(1));
+  }
+
+  res.json({
+    success: true,
+    data: {
+      currentRange: {
+        start: curStart.toISOString().split('T')[0],
+        end: curEnd.toISOString().split('T')[0],
+        days: curRangeDays
+      },
+      previousRange: {
+        start: prevStart.toISOString().split('T')[0],
+        end: prevEnd.toISOString().split('T')[0],
+        days: curRangeDays
+      },
+      overview: {
+        current: curOverview,
+        previous: prevOverview,
+        diff: {
+          totalAlarms: diff(curOverview.totalAlarms, prevOverview.totalAlarms),
+          totalHazards: diff(curOverview.totalHazards, prevOverview.totalHazards),
+          pendingAlarms: diff(curOverview.pendingAlarms, prevOverview.pendingAlarms),
+          pendingHazards: diff(curOverview.pendingHazards, prevOverview.pendingHazards),
+          alarmCloseRate: diff(curOverview.alarmCloseRate, prevOverview.alarmCloseRate),
+          hazardCloseRate: diff(curOverview.hazardCloseRate, prevOverview.hazardCloseRate),
+          avgResponseTime: diff(curOverview.avgResponseTime, prevOverview.avgResponseTime),
+          avgSatisfaction: diff(curOverview.avgSatisfaction, prevOverview.avgSatisfaction)
+        }
+      },
+      alarmTypes: Object.values(alarmTypesMap).sort((a, b) => b.current - a.current).map(t => ({
+        ...t,
+        diff: diff(t.current, t.previous)
+      })),
+      hazard: {
+        current: curHazard,
+        previous: prevHazard,
+        diff: {
+          total: diff(curHazard.total, prevHazard.total),
+          completed: diff(curHazard.completed, prevHazard.completed),
+          completeRate: diff(curHazard.completeRate, prevHazard.completeRate)
+        }
+      },
+      departments: Object.values(deptMap).sort((a, b) => b.currentRate - a.currentRate).map(d => ({
+        ...d,
+        rateDiff: parseFloat((d.currentRate - d.previousRate).toFixed(1))
+      }))
     }
   });
 });
